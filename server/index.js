@@ -2514,6 +2514,83 @@ Object.assign(handlers, {
     return { ok: true, state: withStockView_(state) };
   },
 
+  // Fresh start from a cutoff. Deletes ONLY historical operational + financial
+  // records created BEFORE the cutoff (default: 1 Dec 2026, 08:00 Cairo = the
+  // business-day start) — orders, shifts, business days, expenses/ledger,
+  // procurement invoices & payments, restock/waste logs, voids, audit trail.
+  // Everything on/after the cutoff is kept as-is, as are the order counter
+  // (so December numbering simply continues), live rooms/tables, the open
+  // shift, stock quantities (RawMaterials + Batches), menu/recipes/prices,
+  // rooms setup, users, suppliers, recurring-expense templates, staff list and
+  // event bookings. Returns a backup of exactly what was deleted so the
+  // browser can save it BEFORE the owner sees "done".
+  freshDayOneReset(body) {
+    requireRole_(body.username, ["admin"]);
+    const auth = login_(body.username, body.password);
+    if (!auth.ok || auth.role !== "admin") return { ok: false, error: "Password incorrect — nothing was deleted." };
+    if (String(body.confirmText || "").trim().toUpperCase() !== "START FRESH") return { ok: false, error: "Type START FRESH exactly to confirm." };
+
+    // 1 Dec 2026 08:00 in Cairo (UTC+2 in December, no DST) = 06:00 UTC.
+    const CUTOFF = Date.UTC(2026, 11, 1, 6, 0, 0);
+    const stateBefore = getState_();
+    const isOld = (t) => t !== null && t !== undefined && t !== "" && Number(t) < CUTOFF;
+
+    const keepIds = {};
+    const plan = [];   // [table, rowsToDelete[]]
+    const summary = {};
+    const rowsOf = {};
+    const add = (table, shouldDelete) => {
+      const rows = readObjects_(table);
+      rowsOf[table] = rows;
+      const del = rows.filter(shouldDelete);
+      plan.push([table, del]);
+      summary[table] = { deleted: del.length, kept: rows.length - del.length };
+      return rows.filter((r) => !del.includes(r));
+    };
+    const keptShifts = add("Shifts", (r) => isOld(r.openedAt) && r.id !== stateBefore.activeShiftId);
+    const keptShiftIds = new Set(keptShifts.map((r) => r.id));
+    add("BusinessDays", (r) => isOld(r.openedAt) && r.id !== stateBefore.businessDayId);
+    add("Sessions", (r) => isOld(r.endedAt));
+    add("DailyReconciliations", (r) => isOld(r.recordedAt));
+    add("VoidRequests", (r) => isOld(r.ts));
+    add("ActivityLogs", (r) => isOld(r.ts));
+    add("Ledger", (r) => isOld(r.ts));
+    add("StaffOrders", (r) => isOld(r.ts));
+    add("StaffAllowanceUsage", (r) => r.shiftId && !keptShiftIds.has(r.shiftId));
+    add("RestockLog", (r) => isOld(r.ts));
+    add("WasteInvoices", (r) => isOld(r.ts));
+    add("InventorySnapshots", (r) => isOld(r.archivedAt));
+    const keptInvoices = add("PurchaseInvoices", (r) => isOld(r.createdAt !== null && r.createdAt !== undefined ? r.createdAt : r.invoiceDate));
+    const keptInvoiceIds = new Set(keptInvoices.map((r) => r.id));
+    add("PurchaseInvoiceItems", (r) => r.invoiceId && !keptInvoiceIds.has(r.invoiceId));
+    add("SupplierPayments", (r) => isOld(r.ts));
+
+    const backup = { kind: "glitch-fresh-start-backup", cutoffAt: CUTOFF, createdAt: Date.now(), createdBy: body.username, tables: {}, appStateBefore: stateBefore };
+    plan.forEach(([table, del]) => { backup.tables[table] = del; });
+
+    db.exec("BEGIN");
+    try {
+      plan.forEach(([table, del]) => {
+        const stmt = db.prepare(`DELETE FROM ${table} WHERE id = ?`);
+        del.forEach((r) => stmt.run(r.id));
+      });
+      db.exec("COMMIT");
+    } catch (e) { db.exec("ROLLBACK"); throw e; }
+
+    // Live state is left exactly as it is (rooms, open shift, order counter),
+    // except the old entries in its own activity / cash feeds.
+    const state = getState_();
+    state.activity = (state.activity || []).filter((x) => !isOld(x && x.ts));
+    state.cashRecords = (state.cashRecords || []).filter((x) => !isOld(x && x.ts));
+    setState_(state);
+
+    logActivity_({
+      actorUsername: body.username, actorRole: "admin", actionType: "PRODUCTION_RESET",
+      description: body.username + " cleared all history before 1 Dec 2026 08:00 (Fresh Start) — records from that moment on, stock, menu, rooms and accounts were kept.",
+    });
+    return { ok: true, state: withStockView_(getState_()), backup, summary };
+  },
+
   resetInventory(body) {
     requireRole_(body.username, ["admin"]);
     const auth = login_(body.username, body.password);

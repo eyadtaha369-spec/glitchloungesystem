@@ -2001,6 +2001,84 @@ function resetKeepingInventoryAndLedger_(username, password) {
   return { ok: true, state: withStockView_(state) };
 }
 
+
+// Fresh start from a cutoff (see the Node server's freshDayOneReset for the
+// full description). Deletes ONLY records created BEFORE 1 Dec 2026 08:00
+// Cairo; everything on/after it, plus stock, menu, rooms, accounts, the open
+// shift and the order counter, is kept. Returns a backup of what was deleted.
+// Rewrites each sheet in one pass (kept rows only) instead of row-by-row.
+function freshDayOneReset_(username, password, confirmText) {
+  const auth = login_(username, password);
+  if (!auth.ok || auth.role !== "admin") return { ok: false, error: "Password incorrect — nothing was deleted." };
+  if (String(confirmText || "").trim().toUpperCase() !== "START FRESH") return { ok: false, error: "Type START FRESH exactly to confirm." };
+
+  // 1 Dec 2026 08:00 Cairo (UTC+2 in December, no DST) = 06:00 UTC.
+  const CUTOFF = Date.UTC(2026, 11, 1, 6, 0, 0);
+  const stateBefore = getState_();
+  const isOld = function (t) { return t !== null && t !== undefined && t !== "" && Number(t) < CUTOFF; };
+
+  const backup = { kind: "glitch-fresh-start-backup", cutoffAt: CUTOFF, createdAt: Date.now(), createdBy: username, tables: {}, appStateBefore: stateBefore };
+  const summary = {};
+  const pending = []; // computed first, written only after every sheet was read
+
+  // Reads one sheet, splits it into deleted/kept rows, remembers the rewrite.
+  function plan(sheetName, shouldDelete) {
+    const headers = sheetObjectHeaders_(sheetName);
+    const sheet = getSheet_(sheetName);
+    ensureHeaders_(sheet, headers);
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+    const raw = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+    const kept = [], deleted = [], keptObjs = [];
+    raw.forEach(function (r) {
+      if (r[0] === "" || r[0] === null) return;
+      const obj = {};
+      headers.forEach(function (h, i) { obj[h] = r[i] === "" ? null : r[i]; });
+      if (shouldDelete(obj)) deleted.push(obj); else { kept.push(r); keptObjs.push(obj); }
+    });
+    backup.tables[sheetName] = deleted;
+    summary[sheetName] = { deleted: deleted.length, kept: kept.length };
+    pending.push({ sheet: sheet, lastRow: lastRow, lastCol: lastCol, kept: kept, deletedCount: deleted.length });
+    return keptObjs;
+  }
+
+  const keptShifts = plan("Shifts", function (r) { return isOld(r.openedAt) && r.id !== stateBefore.activeShiftId; });
+  const keptShiftIds = {}; keptShifts.forEach(function (r) { keptShiftIds[r.id] = true; });
+  plan("BusinessDays", function (r) { return isOld(r.openedAt) && r.id !== stateBefore.businessDayId; });
+  plan("Sessions", function (r) { return isOld(r.endedAt); });
+  plan("DailyReconciliations", function (r) { return isOld(r.recordedAt); });
+  plan("VoidRequests", function (r) { return isOld(r.ts); });
+  plan("ActivityLogs", function (r) { return isOld(r.ts); });
+  plan("Ledger", function (r) { return isOld(r.ts); });
+  plan("StaffOrders", function (r) { return isOld(r.ts); });
+  plan("StaffAllowanceUsage", function (r) { return r.shiftId && !keptShiftIds[r.shiftId]; });
+  plan("RestockLog", function (r) { return isOld(r.ts); });
+  plan("WasteInvoices", function (r) { return isOld(r.ts); });
+  plan("InventorySnapshots", function (r) { return isOld(r.archivedAt); });
+  const keptInvoices = plan("PurchaseInvoices", function (r) { return isOld(r.createdAt !== null && r.createdAt !== undefined ? r.createdAt : r.invoiceDate); });
+  const keptInvoiceIds = {}; keptInvoices.forEach(function (r) { keptInvoiceIds[r.id] = true; });
+  plan("PurchaseInvoiceItems", function (r) { return r.invoiceId && !keptInvoiceIds[r.invoiceId]; });
+  plan("SupplierPayments", function (r) { return isOld(r.ts); });
+
+  // Write phase: blank the data area, then put the kept rows straight back.
+  pending.forEach(function (p) {
+    if (p.deletedCount === 0) return; // nothing to delete in this sheet
+    if (p.lastRow > 1 && p.lastCol > 0) p.sheet.getRange(2, 1, p.lastRow - 1, p.lastCol).clearContent();
+    if (p.kept.length > 0) p.sheet.getRange(2, 1, p.kept.length, p.lastCol).setValues(p.kept);
+  });
+
+  const state = getState_();
+  state.activity = (state.activity || []).filter(function (x) { return !isOld(x && x.ts); });
+  state.cashRecords = (state.cashRecords || []).filter(function (x) { return !isOld(x && x.ts); });
+  setState_(state);
+
+  logActivity_({
+    actorUsername: username, actorRole: "admin", actionType: "PRODUCTION_RESET",
+    description: username + " cleared all history before 1 Dec 2026 08:00 (Fresh Start) — records from that moment on, stock, menu, rooms and accounts were kept.",
+  });
+  return { ok: true, state: withStockView_(getState_()), backup: backup, summary: summary };
+}
+
 // Wipes the ENTIRE stock system — every raw material, every batch,
 // restock history, and waste invoice history — for a genuinely clean
 // slate. Deliberately separate from Production Reset, which preserves
@@ -3830,6 +3908,13 @@ function doPost(e) {
         const keepResult = resetKeepingInventoryAndLedger_(body.username, body.password);
         if (!keepResult.ok) return json_({ ok: false, error: keepResult.error });
         return json_({ ok: true, state: keepResult.state });
+      }
+
+      case "freshDayOneReset": {
+        requireRole_(body.username, ["admin"]);
+        const freshResult = freshDayOneReset_(body.username, body.password, body.confirmText);
+        if (!freshResult.ok) return json_({ ok: false, error: freshResult.error });
+        return json_({ ok: true, state: freshResult.state, backup: freshResult.backup, summary: freshResult.summary });
       }
 
       case "resetInventory": {

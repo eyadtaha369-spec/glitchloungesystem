@@ -307,6 +307,19 @@ export const resetKeepingInventoryAndLedgerFn = createServerFn({ method: "POST" 
     });
   });
 
+// Fresh Day-1 start: wipes all history, keeps stock/menu/rooms/users. The
+// response carries a full backup of what was deleted (saved by the browser).
+export const freshDayOneResetFn = createServerFn({ method: "POST" })
+  .validator((d: { password: string; confirmText: string }) => d)
+  .handler(async ({ data }) => {
+    const user = await requireAdmin();
+    return callAppsScript<{ ok: boolean; error?: string; state: AppState; backup?: Record<string, any>; summary?: Record<string, { deleted: number; kept: number }> }>("freshDayOneReset", {
+      username: user.username,
+      password: data.password,
+      confirmText: data.confirmText,
+    });
+  });
+
 export const resetInventoryFn = createServerFn({ method: "POST" })
   .validator((d: { password: string }) => d)
   .handler(async ({ data }) => {

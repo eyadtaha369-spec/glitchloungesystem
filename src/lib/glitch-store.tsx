@@ -69,6 +69,7 @@ import {
   resetForProductionFn,
   resetKeepingInventoryAndLedgerFn,
   resetInventoryFn,
+  freshDayOneResetFn,
   rolloverInventoryFn,
   getInventorySnapshotsFn,
   getInventorySnapshotMonthsFn,
@@ -213,6 +214,7 @@ interface StoreContextValue {
   resetForProduction: (password: string) => Promise<{ ok: boolean; error?: string }>;
   resetKeepingInventoryAndLedger: (password: string) => Promise<{ ok: boolean; error?: string }>;
   resetInventory: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  freshDayOneReset: (password: string, confirmText: string) => Promise<{ ok: boolean; error?: string; backup?: Record<string, any>; summary?: Record<string, { deleted: number; kept: number }> }>;
   rolloverInventory: () => Promise<{ ok: boolean; error?: string; count?: number; month?: string }>;
   inventorySnapshotMonths: string[];
   refreshInventorySnapshotMonths: () => Promise<void>;
@@ -1741,6 +1743,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     });
   };
+  const freshDayOneReset: StoreContextValue["freshDayOneReset"] = async (password, confirmText) => {
+    return withPending("freshDayOneReset", async () => {
+      try {
+        const res = await freshDayOneResetFn({ data: { password, confirmText } });
+        if (res.ok) setAppState(res.state);
+        return { ok: res.ok, error: res.error, backup: res.backup, summary: res.summary };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : "Reset failed unexpectedly." };
+      }
+    });
+  };
   const resetInventory: StoreContextValue["resetInventory"] = async (password) => {
     return withPending("resetInventory", async () => {
       try {
@@ -1804,7 +1817,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     state, ready, connectionStatus, lastSyncedAt, login, logout, handover, addAccount, updateAccount, deleteAccount,
     setRoomRate, renameRoom, addOwnerTable, deleteOwnerTable, setRoomAvatar, startRoom, endRoom, pauseRoom, resumeRoom, logWasteMarketing, nextKotNumber, extendRoomTime, switchRateMode, transferOrderItem, reopenSession, moveSessionToShift, recalculateClosedShift, saveDailyReconciliation, getDailyReconciliationHistory, addOrder, setOrderLineQty, setOrderLineNote, markOrdersPrintedToKitchen, removeOrderLine,
     addMenuItem, updateMenuItem, deleteMenuItem, setActualCash, canFulfill,
-    computeElapsed, isPending, activeShift, openShift, attachOrphanedToShift, endShift, forceEndShift, closeBusinessDay, resetForProduction, resetKeepingInventoryAndLedger, resetInventory, rolloverInventory, inventorySnapshotMonths, refreshInventorySnapshotMonths, getInventorySnapshotsForMonth,
+    computeElapsed, isPending, activeShift, openShift, attachOrphanedToShift, endShift, forceEndShift, closeBusinessDay, resetForProduction, resetKeepingInventoryAndLedger, resetInventory, freshDayOneReset, rolloverInventory, inventorySnapshotMonths, refreshInventorySnapshotMonths, getInventorySnapshotsForMonth,
     addRawMaterial, bulkAddRawMaterials, updateRawMaterial, deleteRawMaterial, adjustStock, setAbsoluteStock, realignStock, getStockTrace, restockMaterial, refreshRestockLog, setActualStock, resetMenuAndRecipes,
     submitWasteInvoice, wasteInvoices, refreshWasteInvoices,
     addSupplier, updateSupplier, deleteSupplier,

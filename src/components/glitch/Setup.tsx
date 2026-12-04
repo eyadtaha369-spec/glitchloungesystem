@@ -20,6 +20,7 @@ export function SetupPage() {
       <MenuRebuildPanel />
       <ProductionResetPanel />
       <KeepInventoryResetPanel />
+      <FreshDayOnePanel />
     </div>
   );
 }
@@ -451,6 +452,125 @@ function KeepInventoryResetPanel() {
                     className="px-4 py-2 rounded-lg text-sm bg-black text-white font-bold disabled:opacity-40"
                   >
                     {running ? "Wiping..." : "Permanently Reset"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Fresh start: deletes ONLY history created before 1 Dec 2026, 08:00 (the
+// business-day start). Everything from then on, plus stock/menu/rooms/users,
+// is kept. The server returns a backup of exactly what it deleted; it is
+// downloaded here BEFORE success is shown, so the records stay recoverable.
+function FreshDayOnePanel() {
+  const { freshDayOneReset } = useStore();
+  const [open, setOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [password, setPassword] = useState("");
+  const [running, setRunning] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [summary, setSummary] = useState<{ deleted: number; kept: number } | null>(null);
+
+  const REQUIRED_PHRASE = "START FRESH";
+  const canSubmit = confirmText.trim().toUpperCase() === REQUIRED_PHRASE && password.length > 0;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setRunning(true);
+    setErr(null);
+    try {
+      const res = await freshDayOneReset(password, confirmText);
+      if (!res.ok) { setErr(res.error ?? "Reset failed"); return; }
+      if (res.summary) {
+        const t = Object.values(res.summary);
+        setSummary({ deleted: t.reduce((a, x) => a + x.deleted, 0), kept: t.reduce((a, x) => a + x.kept, 0) });
+      }
+      if (res.backup) {
+        const blob = new Blob([JSON.stringify(res.backup, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `glitch-backup-before-fresh-start-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+      setDone(true);
+      setTimeout(() => window.location.reload(), 6000);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl p-6 border-2 border-[oklch(0.62_0.24_25/0.5)] bg-[oklch(0.62_0.24_25/0.06)]">
+      <div className="flex items-center gap-2 mb-2">
+        <AlertOctagon className="w-5 h-5 text-[oklch(0.62_0.24_25)]" />
+        <h2 className="text-lg font-bold text-[oklch(0.62_0.24_25)]">Danger Zone — Clear History Before 1 Dec 2026</h2>
+      </div>
+      <p className="text-xs text-muted-foreground mb-4 max-w-2xl">
+        Deletes only the records created <strong>before 1 December 2026, 08:00</strong> — orders, shifts, business days,
+        expenses, procurement history, voids and audit logs. <strong>Everything from 1 Dec 08:00 until now is kept</strong>,
+        and order numbers simply continue. Stock quantities, menu, recipes, room rates, rooms/tables and user accounts are
+        not touched. A backup file of everything deleted is downloaded automatically. The wipe cannot be undone from the app.
+      </p>
+      <button
+        onClick={() => setOpen(true)}
+        className="px-4 py-2.5 rounded-lg bg-[oklch(0.62_0.24_25/0.15)] border-2 border-[oklch(0.62_0.24_25/0.6)] text-[oklch(0.62_0.24_25)] text-sm font-bold uppercase tracking-wide hover:bg-[oklch(0.62_0.24_25/0.25)]"
+      >
+        Clear History Before 1 Dec
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" onClick={() => !running && setOpen(false)}>
+          <div className="w-full max-w-md glass-strong rounded-2xl border-2 border-[oklch(0.62_0.24_25/0.6)]" onClick={(e) => e.stopPropagation()}>
+            {done ? (
+              <div className="p-6 text-center space-y-2">
+                <div className="text-lg font-bold text-[oklch(0.78_0.2_155)]">History Cleared</div>
+                <p className="text-sm text-muted-foreground">
+                  {summary ? `${summary.deleted} old record(s) deleted, ${summary.kept} kept (1 Dec onward). ` : ""}
+                  The backup file was downloaded — keep it safe. Reloading...
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="p-5 space-y-4">
+                  <h3 className="text-lg font-bold">Delete all history before 1 Dec 2026, 08:00?</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Every order, shift, Z-report, business day, expense, procurement record, void and audit log created
+                    before 1 Dec 2026, 08:00 will be deleted. December records, stock levels, menu, rooms and accounts
+                    stay exactly as they are.
+                  </p>
+                  <div>
+                    <label className="text-xs uppercase tracking-widest text-muted-foreground">
+                      Type <span className="font-bold">{REQUIRED_PHRASE}</span> to confirm
+                    </label>
+                    <input
+                      value={confirmText} onChange={(e) => setConfirmText(e.target.value)}
+                      className="mt-1 w-full bg-black/5 border border-black/10 rounded-lg px-3 py-2 text-sm font-mono"
+                      placeholder={REQUIRED_PHRASE}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs uppercase tracking-widest text-muted-foreground">Re-enter Your Admin Password</label>
+                    <input
+                      type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                      className="mt-1 w-full bg-black/5 border border-black/10 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
+                  {err && <div className="text-sm text-[oklch(0.62_0.24_25)]">{err}</div>}
+                </div>
+                <div className="p-4 border-t border-black/8 flex justify-end gap-2">
+                  <button onClick={() => setOpen(false)} disabled={running} className="px-4 py-2 rounded-lg text-sm bg-black/5 hover:bg-black/8 border border-black/10">Cancel</button>
+                  <button
+                    onClick={submit}
+                    disabled={!canSubmit || running}
+                    className="px-4 py-2 rounded-lg text-sm bg-[oklch(0.62_0.24_25)] text-white font-bold disabled:opacity-40"
+                  >
+                    {running ? "Deleting..." : "Delete Old History"}
                   </button>
                 </div>
               </>
