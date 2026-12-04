@@ -114,7 +114,8 @@ export function StockRealignModal({ onClose }: { onClose: () => void }) {
 // "Where did the units go?" -- for one material: stock added vs what
 // orders consumed, with the gap spelled out.
 export function StockTraceModal({ target, onClose }: { target: { id: string; name: string; unit: string }; onClose: () => void }) {
-  const { getStockTrace } = useStore();
+  const { getStockTrace, state } = useStore();
+  const isAdmin = state.currentUser?.role === "admin"; // batch costs are admin-only
   const [trace, setTrace] = useState<StockTrace | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -176,7 +177,7 @@ export function StockTraceModal({ target, onClose }: { target: { id: string; nam
                 <div className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-1">Batches (oldest first)</div>
                 <table className="w-full text-xs">
                   <thead><tr className="text-[9px] uppercase tracking-widest text-muted-foreground border-b border-black/10">
-                    <th className="text-left py-1 px-2">Date</th><th className="text-left py-1 px-2">Source</th><th className="text-right py-1 px-2">Added</th><th className="text-right py-1 px-2">Left</th><th className="text-right py-1 px-2">Cost / {u}</th>
+                    <th className="text-left py-1 px-2">Date</th><th className="text-left py-1 px-2">Source</th><th className="text-right py-1 px-2">Added</th><th className="text-right py-1 px-2">Left</th>{isAdmin && <th className="text-right py-1 px-2">Cost / {u}</th>}
                   </tr></thead>
                   <tbody>{trace.batches.map((b) => (
                     <tr key={b.id} className="border-b border-black/8">
@@ -184,7 +185,7 @@ export function StockTraceModal({ target, onClose }: { target: { id: string; nam
                       <td className="py-1 px-2">{sourceLabel[b.source] ?? b.source}</td>
                       <td className="py-1 px-2 text-right font-mono">{fmtQty(b.qtyPurchased)}</td>
                       <td className="py-1 px-2 text-right font-mono font-bold">{fmtQty(b.qtyRemaining)}</td>
-                      <td className="py-1 px-2 text-right font-mono">{fmtQty(b.unitCost)}</td>
+                      {isAdmin && <td className="py-1 px-2 text-right font-mono">{fmtQty(b.unitCost)}</td>}
                     </tr>
                   ))}</tbody>
                 </table>

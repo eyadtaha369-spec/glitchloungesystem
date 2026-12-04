@@ -42,5 +42,9 @@ export function redactForRole<T>(json: T, role: string | null | undefined): T {
     out.orphaned = { ...out.orphaned, total: 0, sessionsTotal: 0, expensesTotal: 0 };
   }
   if ("total" in out && ("count" in out)) out.total = 0;
+  // Waste entries: a cashier may log waste, but never sees what it cost.
+  const stripCost = (w: AnyRecord) => (w && typeof w === "object" && "wastedQty" in w ? { ...w, unitCost: 0, totalCost: 0 } : w);
+  if (out.invoice) out.invoice = stripCost(out.invoice);
+  if (Array.isArray(out.items)) out.items = out.items.map(stripCost);
   return out as T;
 }

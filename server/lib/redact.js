@@ -22,6 +22,9 @@ function redactForRole_(obj, role) {
     out.orphaned = Object.assign({}, out.orphaned, { total: 0, sessionsTotal: 0, expensesTotal: 0 });
   }
   if ("total" in out && "count" in out) out.total = 0;
+  const stripCost = (w) => (w && typeof w === "object" && "wastedQty" in w ? Object.assign({}, w, { unitCost: 0, totalCost: 0 }) : w);
+  if (out.invoice) out.invoice = stripCost(out.invoice);
+  if (Array.isArray(out.items)) out.items = out.items.map(stripCost);
   return out;
 }
 

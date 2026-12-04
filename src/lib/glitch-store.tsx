@@ -1045,7 +1045,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (res.ok) {
         if (res.state) setAppState(res.state);
         await refreshWasteInvoices();
-        await refreshLedger();
+        // The ledger is admin-only; a cashier's waste entry still syncs to it
+        // on the backend, they just don't read it back.
+        if (currentUser?.role === "admin") await refreshLedger();
       }
       return { ok: res.ok, error: res.error, invoice: res.invoice };
     });

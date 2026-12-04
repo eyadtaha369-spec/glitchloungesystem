@@ -29,6 +29,46 @@ const r2 = (n: number): number => {
 const fmt2 = (n: number): string => r2(n).toFixed(2);
 
 export function InventoryPage() {
+  const { state } = useStore();
+  // Cashiers get a limited view: live stock levels, low-stock alerts, daily
+  // counts and waste entries. Cost prices, reconciliation, recipe/menu
+  // editing, resets and rollovers stay admin-only.
+  if (state.currentUser?.role !== "admin") return <CashierInventoryPage />;
+  return <AdminInventoryPage />;
+}
+
+function CashierInventoryPage() {
+  const { state } = useStore();
+  const lowItems = state.stock.filter((s) => r2(s.systemBalance) <= 0 || r2(s.systemBalance) < s.minStock);
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">Inventory <span dir="rtl" className="font-semibold">/ المخزون</span></h1>
+        <p className="text-sm text-muted-foreground mt-1 font-mono uppercase tracking-widest">Stock · Daily Count · Waste</p>
+      </div>
+      <div className="glass rounded-2xl p-4 border border-black/40 text-sm text-muted-foreground">
+        Check stock levels, record your <strong className="text-foreground">daily count</strong> (Count button) or log
+        <strong className="text-foreground"> waste</strong> (Waste button). Everything you enter is saved under your name.
+        Prices, edits and resets are managed by the admin.
+      </div>
+      {lowItems.length > 0 && (
+        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3">
+          <div className="text-sm font-bold text-amber-900">Low / out of stock — قليل أو نَفَد</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {lowItems.map((s) => (
+              <span key={s.id} className="text-xs font-mono font-bold px-2 py-1 rounded-full bg-white border border-amber-300 text-amber-900">
+                {s.name}: {fmt2(s.systemBalance)} {s.unit}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <InventorySection />
+    </div>
+  );
+}
+
+function AdminInventoryPage() {
   const {
     state, addMenuItem, updateMenuItem, deleteMenuItem, setActualCash,
     activeShift, forceEndShift,
@@ -701,6 +741,8 @@ function ArchiveStockTable({ month, label, rows, loading }: { month: string; lab
 
 function StockTable() {
   const { state, adjustStock, updateRawMaterial, setActualStock, rolloverInventory } = useStore();
+  const isAdmin = state.currentUser?.role === "admin";
+  const [wasteTarget, setWasteTarget] = useState<{ id: string; name: string; unit: string; remaining: number } | null>(null);
   const [historyTarget, setHistoryTarget] = useState<{ id: string; name: string; unit: string } | null>(null);
   const [actualStockTarget, setActualStockTarget] = useState<{ id: string; name: string; unit: string; systemRemaining: number; input: string } | null>(null);
   const [editTarget, setEditTarget] = useState<{ id: string; name: string; unit: string; unitCost: number; minStock: number; remaining: number; category: string; storageLocation: string; lastPurchaseCost: number; openingStock: number } | null>(null);
@@ -742,7 +784,7 @@ function StockTable() {
         <div>
           <h2 className="text-lg font-semibold">Stock Inventory</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Computed from purchased batches (FIFO). Add materials on Setup, log real purchases on Procurement.
+            {isAdmin ? "Computed from purchased batches (FIFO). Add materials on Setup, log real purchases on Procurement." : "Live stock levels. Log purchases on Procurement."}
           </p>
         </div>
         <div className="flex items-center gap-4">
@@ -755,17 +797,21 @@ function StockTable() {
               <Scale className="w-3.5 h-3.5" /> Stock Re-alignment / إعادة ضبط المخزون
             </button>
           )}
-          <button
-            onClick={() => setRolloverConfirmOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-black/15 border border-black/50 text-white text-xs font-bold uppercase tracking-wide hover:bg-black/25"
-            title="اعتماد الجرد وبداية فترة جديدة"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> اعتماد الجرد وبداية فترة جديدة
-          </button>
-          <div className="text-right">
-            <div className="text-[10px] uppercase tracking-widest text-muted-foreground">قيمة المخزون (Total Stock Value)</div>
-            <div className="text-xl font-mono font-bold text-[oklch(0.78_0.2_155)]">{fmtMoney(totalInventoryValue)}</div>
-          </div>
+          {isAdmin && (
+            <button
+              onClick={() => setRolloverConfirmOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-black/15 border border-black/50 text-white text-xs font-bold uppercase tracking-wide hover:bg-black/25"
+              title="اعتماد الجرد وبداية فترة جديدة"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> اعتماد الجرد وبداية فترة جديدة
+            </button>
+          )}
+          {isAdmin && (
+            <div className="text-right">
+              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">قيمة المخزون (Total Stock Value)</div>
+              <div className="text-xl font-mono font-bold text-[oklch(0.78_0.2_155)]">{fmtMoney(totalInventoryValue)}</div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -779,7 +825,7 @@ function StockTable() {
               </span>
             ))}
           </div>
-          <p className="text-[11px] text-red-900 mt-1.5">POS keeps selling and deducting. Add the missing stock in Procurement, or enter the real count with Stock Re-alignment — the new stock automatically cancels out the negative balance.</p>
+          <p className="text-[11px] text-red-900 mt-1.5">POS keeps selling and deducting. Add the missing stock in Procurement{isAdmin ? ", or enter the real count with Stock Re-alignment" : ""} — the new stock automatically cancels out the negative balance.</p>
         </div>
       )}
 
@@ -854,11 +900,11 @@ function StockTable() {
                 <th className="text-right py-2 px-2">Remaining<br /><span dir="rtl" className="normal-case font-normal opacity-70">المتبقي الدفتري</span></th>
                 <th className="text-right py-2 px-2">Actual Stock<br /><span dir="rtl" className="normal-case font-normal opacity-70">الجرد الفعلي</span></th>
                 <th className="text-right py-2 px-2">Variance Qty<br /><span dir="rtl" className="normal-case font-normal opacity-70">عجز/زيادة كمية</span></th>
-                <th className="text-right py-2 px-2">Variance Value<br /><span dir="rtl" className="normal-case font-normal opacity-70">عجز/زيادة فلوس</span></th>
+                {isAdmin && <th className="text-right py-2 px-2">Variance Value<br /><span dir="rtl" className="normal-case font-normal opacity-70">عجز/زيادة فلوس</span></th>}
                 <th className="text-right py-2 px-2">Min<br /><span dir="rtl" className="normal-case font-normal opacity-70">الحد الأدنى</span></th>
                 <th className="text-center py-2 px-2">Status<br /><span dir="rtl" className="normal-case font-normal opacity-70">الحالة</span></th>
-                <th className="text-right py-2 px-2">Last Purchase Cost<br /><span dir="rtl" className="normal-case font-normal opacity-70">تكلفة آخر شراء</span></th>
-                <th className="text-right py-2 px-2">Stock Value<br /><span dir="rtl" className="normal-case font-normal opacity-70">قيمة المخزون</span></th>
+                {isAdmin && <th className="text-right py-2 px-2">Last Purchase Cost<br /><span dir="rtl" className="normal-case font-normal opacity-70">تكلفة آخر شراء</span></th>}
+                {isAdmin && <th className="text-right py-2 px-2">Stock Value<br /><span dir="rtl" className="normal-case font-normal opacity-70">قيمة المخزون</span></th>}
                 <th className="py-2 px-2">Actions<br /><span dir="rtl" className="normal-case font-normal opacity-70">إجراءات</span></th>
               </tr>
             </thead>
@@ -901,9 +947,9 @@ function StockTable() {
                     <td className={`py-2 px-2 text-right font-mono ${varianceQty === null ? "text-muted-foreground" : varianceQty < 0 ? "text-[oklch(0.62_0.24_25)]" : varianceQty > 0 ? "text-[oklch(0.78_0.2_155)]" : "text-muted-foreground"}`}>
                       {varianceQty === null ? "—" : varianceQty > 0 ? `+${fmt2(varianceQty)}` : fmt2(varianceQty)}
                     </td>
-                    <td className={`py-2 px-2 text-right font-mono ${varianceValue === null ? "text-muted-foreground" : varianceValue < 0 ? "text-[oklch(0.62_0.24_25)]" : varianceValue > 0 ? "text-[oklch(0.78_0.2_155)]" : "text-muted-foreground"}`}>
+                    {isAdmin && <td className={`py-2 px-2 text-right font-mono ${varianceValue === null ? "text-muted-foreground" : varianceValue < 0 ? "text-[oklch(0.62_0.24_25)]" : varianceValue > 0 ? "text-[oklch(0.78_0.2_155)]" : "text-muted-foreground"}`}>
                       {varianceValue === null ? "—" : varianceValue > 0 ? `+${fmtMoney(varianceValue)}` : fmtMoney(varianceValue)}
-                    </td>
+                    </td>}
                     <td className="py-2 px-2 text-right font-mono text-muted-foreground">{fmt2(s.minStock)}</td>
                     <td className="py-2 px-2 text-center">
                       <span
@@ -914,16 +960,18 @@ function StockTable() {
                         {status.label}
                       </span>
                     </td>
-                    <td className="py-2 px-2 text-right font-mono">{fmtMoney(s.lastPurchaseCost)}</td>
-                    <td className="py-2 px-2 text-right font-mono">{isNegative ? <span className="text-red-600" title="Negative stock has no value">{fmtMoney(0)}</span> : fmtMoney(r2(remainingR * s.lastPurchaseCost))}</td>
+                    {isAdmin && <td className="py-2 px-2 text-right font-mono">{fmtMoney(s.lastPurchaseCost)}</td>}
+                    {isAdmin && <td className="py-2 px-2 text-right font-mono">{isNegative ? <span className="text-red-600" title="Negative stock has no value">{fmtMoney(0)}</span> : fmtMoney(r2(remainingR * s.lastPurchaseCost))}</td>}
                     <td className="py-2 px-2 text-right whitespace-nowrap">
-                      <button
-                        onClick={() => setEditTarget({ id: s.id, name: s.name, unit: s.unit, unitCost: s.unitCost, minStock: s.minStock, remaining: r2(s.remaining), category: s.category, storageLocation: s.storageLocation, lastPurchaseCost: s.lastPurchaseCost, openingStock: s.openingStock })}
-                        className="text-[10px] uppercase tracking-widest px-2 py-1 rounded bg-black/15 border border-black/40 text-white hover:bg-black/25 mr-1.5"
-                        title="Edit this entry"
-                      >
-                        <Pencil className="w-3.5 h-3.5 inline mr-1" />Edit
-                      </button>
+                      {isAdmin && (
+                        <button
+                          onClick={() => setEditTarget({ id: s.id, name: s.name, unit: s.unit, unitCost: s.unitCost, minStock: s.minStock, remaining: r2(s.remaining), category: s.category, storageLocation: s.storageLocation, lastPurchaseCost: s.lastPurchaseCost, openingStock: s.openingStock })}
+                          className="text-[10px] uppercase tracking-widest px-2 py-1 rounded bg-black/15 border border-black/40 text-white hover:bg-black/25 mr-1.5"
+                          title="Edit this entry"
+                        >
+                          <Pencil className="w-3.5 h-3.5 inline mr-1" />Edit
+                        </button>
+                      )}
                       <button
                         onClick={() => setTraceTarget({ id: s.id, name: s.name, unit: s.unit })}
                         className="text-[10px] uppercase tracking-widest px-2 py-1 rounded bg-blue-50 border border-blue-300 text-blue-800 hover:bg-blue-100 mr-1.5"
@@ -945,6 +993,15 @@ function StockTable() {
                       >
                         Count
                       </button>
+                      {!isAdmin && (
+                        <button
+                          onClick={() => setWasteTarget({ id: s.id, name: s.name, unit: s.unit, remaining: r2(s.remaining) })}
+                          className="ml-1.5 text-[10px] uppercase tracking-widest px-2 py-1 rounded bg-red-50 border border-red-300 text-red-800 hover:bg-red-100"
+                          title="Log waste (هدر)"
+                        >
+                          Waste
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -954,6 +1011,7 @@ function StockTable() {
         </div>
       )}
 
+      {wasteTarget && <WasteEntryModal target={wasteTarget} onClose={() => setWasteTarget(null)} />}
       {historyTarget && <MaterialHistoryModal target={historyTarget} onClose={() => setHistoryTarget(null)} />}
       {traceTarget && <StockTraceModal target={traceTarget} onClose={() => setTraceTarget(null)} />}
       {realignOpen && <StockRealignModal onClose={() => setRealignOpen(false)} />}
@@ -1113,6 +1171,86 @@ function EditMaterialModal({ target, updateRawMaterial, onClose }: {
   );
 }
 
+// Cashier waste entry (هدر): deducts the wasted quantity from stock (oldest
+// batches first), is saved as a Waste Invoice under the cashier's own
+// username and lands in the Audit Trail. Cost is calculated server-side and
+// never shown here.
+function WasteEntryModal({ target, onClose }: {
+  target: { id: string; name: string; unit: string; remaining: number };
+  onClose: () => void;
+}) {
+  const { submitWasteInvoice } = useStore();
+  const [qty, setQty] = useState("");
+  const [reason, setReason] = useState<WasteInvoiceReason | "">("");
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const num = parseFloat(qty);
+  const valid = !isNaN(num) && num > 0 && !!reason;
+
+  const save = async () => {
+    if (!valid || !reason || submitting) return;
+    setSubmitting(true);
+    setErr(null);
+    try {
+      const res = await submitWasteInvoice(target.id, num, reason, note.trim() || undefined);
+      if (!res.ok) { setErr(res.error ?? "Could not save the waste entry"); return; }
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not save the waste entry");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={onClose}>
+      <div className="w-full max-w-sm glass-strong rounded-2xl border border-black/10" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-black/8">
+          <div className="font-mono uppercase tracking-widest text-xs text-muted-foreground">Log Waste — {target.name}</div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-[#2b2416]"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="p-5 space-y-4">
+          <div className="text-xs text-muted-foreground">In stock now: <span className="font-mono font-bold">{fmt2(target.remaining)} {target.unit}</span></div>
+          <div>
+            <label className="text-xs uppercase tracking-widest text-muted-foreground">Wasted quantity ({target.unit})</label>
+            <input
+              type="number" step="any" min="0" autoFocus value={qty} onChange={(e) => setQty(e.target.value)}
+              className="mt-1 w-full bg-white/70 border border-black/10 rounded-lg px-3 py-2 text-lg font-mono"
+            />
+          </div>
+          <div>
+            <label className="text-xs uppercase tracking-widest text-muted-foreground">Reason</label>
+            <select
+              value={reason} onChange={(e) => setReason(e.target.value as WasteInvoiceReason | "")}
+              className="mt-1 w-full bg-white/70 border border-black/10 rounded-lg px-3 py-2 text-sm"
+            >
+              <option value="">Select a reason…</option>
+              {(Object.keys(WASTE_INVOICE_REASON_LABELS) as WasteInvoiceReason[]).map((k) => (
+                <option key={k} value={k}>{WASTE_INVOICE_REASON_LABELS[k]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs uppercase tracking-widest text-muted-foreground">Note (optional)</label>
+            <input
+              value={note} onChange={(e) => setNote(e.target.value)} maxLength={200}
+              className="mt-1 w-full bg-white/70 border border-black/10 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+          {err && <div className="text-sm text-[oklch(0.62_0.24_25)] bg-[oklch(0.62_0.24_25/0.1)] rounded-lg p-3">{err}</div>}
+        </div>
+        <div className="p-4 border-t border-black/8 flex justify-end gap-2">
+          <button onClick={onClose} disabled={submitting} className="px-4 py-2 rounded-lg text-sm bg-black/5 hover:bg-black/8 border border-black/10">Cancel</button>
+          <button onClick={() => void save()} disabled={!valid || submitting} className="px-4 py-2 rounded-lg text-sm bg-black text-white font-bold disabled:opacity-40">
+            {submitting ? "Saving..." : "Save Waste Entry"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ActualStockModal({ target, setActualStock, onClose }: {
   target: { id: string; name: string; unit: string; systemRemaining: number; input: string };
   setActualStock: ReturnType<typeof useStore>["setActualStock"];
@@ -1249,6 +1387,7 @@ function ActualStockModal({ target, setActualStock, onClose }: {
 
 function MaterialHistoryModal({ target, onClose }: { target: { id: string; name: string; unit: string }; onClose: () => void }) {
   const { state } = useStore();
+  const isAdmin = state.currentUser?.role === "admin"; // unit costs are admin-only
   const restocks = state.restockLog.filter((r) => r.materialId === target.id).sort((a, b) => b.ts - a.ts);
 
   // Usage summary: cross-reference every session's + staff order's items
@@ -1293,7 +1432,7 @@ function MaterialHistoryModal({ target, onClose }: { target: { id: string; name:
                       <th className="text-right py-1.5 px-2">Qty Added</th>
                       <th className="text-right py-1.5 px-2">Carryover</th>
                       <th className="text-right py-1.5 px-2">New Total</th>
-                      <th className="text-right py-1.5 px-2">Unit Cost</th>
+                      {isAdmin && <th className="text-right py-1.5 px-2">Unit Cost</th>}
                       <th className="text-left py-1.5 px-2">By</th>
                     </tr>
                   </thead>
@@ -1304,7 +1443,7 @@ function MaterialHistoryModal({ target, onClose }: { target: { id: string; name:
                         <td className="py-1.5 px-2 text-right font-mono text-[oklch(0.78_0.2_155)]">+{r.qtyAdded}</td>
                         <td className="py-1.5 px-2 text-right font-mono">{r.carryoverAdded}</td>
                         <td className="py-1.5 px-2 text-right font-mono font-bold">{r.newTotal}</td>
-                        <td className="py-1.5 px-2 text-right font-mono">{fmtMoney(r.unitCost)}</td>
+                        {isAdmin && <td className="py-1.5 px-2 text-right font-mono">{fmtMoney(r.unitCost)}</td>}
                         <td className="py-1.5 px-2">{r.performedBy}</td>
                       </tr>
                     ))}
