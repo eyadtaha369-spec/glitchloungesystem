@@ -1,5 +1,5 @@
 // Usage:  node scripts/make-owner-hash.mjs "your new owner password"
-// Prints the value to paste into OWNER_PASSWORD_HASH (local .env and Vercel).
+// Prints the value to paste into OWNER_PASSWORD_HASH (local .env and Cloudflare Worker secrets).
 import { scryptSync, randomBytes } from "node:crypto";
 const pw = process.argv[2];
 if (!pw || pw.length < 8) {

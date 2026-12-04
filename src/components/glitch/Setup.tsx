@@ -464,7 +464,10 @@ function KeepInventoryResetPanel() {
 
 function PrinterSetupPanel() {
   const [copied, setCopied] = useState<string | null>(null);
-  const kioskCommand = '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing --app=https://glitchloungesystem.vercel.app';
+  // The address this app is actually served from (works on any host).
+  const [appUrl, setAppUrl] = useState("https://YOUR-APP-ADDRESS");
+  useEffect(() => { setAppUrl(window.location.origin); }, []);
+  const kioskCommand = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing --app=${appUrl}`;
   const [printers, setPrinters] = useState<{ name: string; displayName?: string; isDefault?: boolean }[] | null>(null);
   const [selected, setSelected] = useState(getPreferredPrinter());
   const isElectron = typeof window !== "undefined" && !!window.electronAPI;
@@ -569,10 +572,10 @@ function PrinterSetupPanel() {
           <div className="text-xs uppercase tracking-widest text-muted-foreground mb-1.5">macOS — Terminal Command</div>
           <div className="flex items-center gap-2">
             <code className="flex-1 bg-black/5 border border-black/10 rounded-lg px-3 py-2 text-xs font-mono break-all">
-              open -a &quot;Google Chrome&quot; --args --kiosk-printing --app=https://glitchloungesystem.vercel.app
+              open -a &quot;Google Chrome&quot; --args --kiosk-printing --app={appUrl}
             </code>
             <button
-              onClick={() => copy('open -a "Google Chrome" --args --kiosk-printing --app=https://glitchloungesystem.vercel.app', "mac")}
+              onClick={() => copy(`open -a "Google Chrome" --args --kiosk-printing --app=${appUrl}`, "mac")}
               className="shrink-0 p-2 rounded-lg bg-black/5 border border-black/10 hover:bg-black/8"
             >
               {copied === "mac" ? <Check className="w-4 h-4 text-[oklch(0.78_0.2_155)]" /> : <Copy className="w-4 h-4" />}

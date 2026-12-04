@@ -2,11 +2,12 @@
 // OWNER_PASSWORD_HASH (scrypt, never plain text), then a short-lived
 // signed token that expires after 2 minutes of inactivity.
 import { scryptSync, timingSafeEqual, createHmac } from "node:crypto";
+import { readEnv } from "./env";
 
 export const OWNER_IDLE_MS = 2 * 60 * 1000;
 
 export function verifyOwnerPassword(password: string): boolean {
-  const stored = process.env.OWNER_PASSWORD_HASH;
+  const stored = readEnv("OWNER_PASSWORD_HASH");
   if (!stored) throw new Error("OWNER_PASSWORD_HASH is not set on the server. See the README for how to create it.");
   const [scheme, saltHex, hashHex] = stored.trim().split(":");
   if (scheme !== "scrypt" || !saltHex || !hashHex) throw new Error("OWNER_PASSWORD_HASH is malformed (expected scrypt:<salt>:<hash>).");
@@ -33,7 +34,7 @@ export function assertNotLockedOut(username: string): void {
 }
 
 function signingKey(): string {
-  const k = process.env.SESSION_SECRET;
+  const k = readEnv("SESSION_SECRET");
   if (!k || k.length < 32) throw new Error("SESSION_SECRET env var is missing or too short.");
   return k;
 }

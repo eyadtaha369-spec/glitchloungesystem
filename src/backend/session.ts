@@ -1,11 +1,12 @@
 import { getSession, updateSession, clearSession, type SessionConfig } from "@tanstack/react-start/server";
 import type { SessionUser } from "@/lib/types";
+import { readEnv, isProduction } from "./env";
 
 function sessionConfig(): SessionConfig {
-  const password = process.env.SESSION_SECRET;
+  const password = readEnv("SESSION_SECRET");
   if (!password || password.length < 32) {
     throw new Error(
-      "SESSION_SECRET env var is missing or too short. Set it in Vercel to a random string of at least 32 characters.",
+      "SESSION_SECRET env var is missing or too short. Set it (Cloudflare Worker → Variables and Secrets, or .env locally) to a random string of at least 32 characters.",
     );
   }
   return {
@@ -14,7 +15,7 @@ function sessionConfig(): SessionConfig {
     maxAge: 60 * 60 * 12, // 12 hours
     cookie: {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isProduction(),
       sameSite: "lax",
       path: "/",
     },

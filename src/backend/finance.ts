@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { callAppsScript } from "./appsScript";
 import { requireUser, requireAdmin } from "./session";
+import { readEnv } from "./env";
 import type { RawMaterial, Supplier, RecurringExpense, LedgerEntry, AppState, RestockLogEntry, WasteInvoice, WasteInvoiceReason, SupplierLedgerEntry, PaymentSource } from "@/lib/types";
 
 // ---------- Raw materials ----------
@@ -540,9 +541,10 @@ export const migrateToCloudFn = createServerFn({ method: "POST" })
     try {
       const exportHttpRes = await fetch(LOCAL_SERVER_URL, {
         method: "POST",
+        cache: "no-store",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          secret: process.env.GLITCH_LOCAL_SECRET || "change-me-local-secret",
+          secret: readEnv("GLITCH_LOCAL_SECRET") || "change-me-local-secret",
           action: "exportAllData",
           username: user.username,
           password: data.password,
@@ -565,6 +567,7 @@ export const migrateToCloudFn = createServerFn({ method: "POST" })
     try {
       const res = await fetch(data.cloudUrl, {
         method: "POST",
+        cache: "no-store",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           secret: data.cloudSecret,

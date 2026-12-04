@@ -12,8 +12,8 @@ in plain text: the server keeps only a salted scrypt hash in the
    (at least 8 characters).
 2. It prints one line: `OWNER_PASSWORD_HASH=scrypt:...:...`
 3. Put that line in your local `.env` file (replace the old line), and in the
-   Vercel project → Settings → Environment Variables (add/replace
-   `OWNER_PASSWORD_HASH`), then redeploy.
+   Cloudflare Worker → Settings → Variables and Secrets (add/replace
+   `OWNER_PASSWORD_HASH`, type Secret), then redeploy.
 
 Changing the value takes effect for the next unlock; an already-open report
 still locks itself after 2 minutes of inactivity.

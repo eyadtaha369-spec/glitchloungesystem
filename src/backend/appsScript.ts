@@ -1,18 +1,20 @@
 // Server-only. This file must never be imported from client code — it holds the
 // shared secret used to authenticate with the Google Apps Script web app.
-// The secret lives only in Vercel env vars and only this server ever sends it.
+// The secret lives only in the server's environment (Cloudflare Worker secrets,
+// or .env locally) and only this server ever sends it.
 
 import { getCurrentUser } from "./session";
 import { redactForRole } from "./redact";
+import { readEnv } from "./env";
 
 export async function callAppsScript<T = unknown>(
   action: string,
   payload: Record<string, unknown> = {},
 ): Promise<T> {
-  const url = process.env.APPS_SCRIPT_URL;
-  const secret = process.env.APPS_SCRIPT_SECRET;
+  const url = readEnv("APPS_SCRIPT_URL");
+  const secret = readEnv("APPS_SCRIPT_SECRET");
   if (!url || !secret) {
-    throw new Error("APPS_SCRIPT_URL and APPS_SCRIPT_SECRET env vars must be set in Vercel.");
+    throw new Error("APPS_SCRIPT_URL and APPS_SCRIPT_SECRET env vars must be set (Cloudflare Worker → Settings → Variables and Secrets, or the local .env file).");
   }
 
   // TEMPORARY DIAGNOSTIC — printed to the SERVER's own terminal window
@@ -27,7 +29,11 @@ export async function callAppsScript<T = unknown>(
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // Live data only: never let a cache (browser, Cloudflare, anything in
+      // between) answer for the Google Sheet. POS timers, stock and shift
+      // reports must always come straight from the backend.
+      cache: "no-store",
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
       // IMPORTANT: `action` must be spread LAST. Some payloads legitimately
       // have their own field also called "action" (e.g. reconcileUnapprovedVoid's
       // {action: "approve" | "flag_discrepancy"}), which is a completely

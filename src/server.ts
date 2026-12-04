@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { setRuntimeEnv } from "./backend/env";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -44,12 +45,30 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+// Everything that reaches this Worker is dynamic (static files are served
+// straight from the assets binding and never get here): pages, server
+// functions and the Google Sheets relay. None of it may ever be cached, so
+// POS timers, stock levels and shift reports are always live.
+function withNoStore(response: Response): Response {
+  if (response.headers.has("cache-control")) return response;
+  try {
+    const headers = new Headers(response.headers);
+    headers.set("cache-control", "no-store");
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  } catch {
+    return response; // immutable/odd response (e.g. websocket upgrade): leave as is
+  }
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      // Cloudflare passes Variables/Secrets here; make them readable by
+      // backend code (see src/backend/env.ts). On Node this is a no-op.
+      setRuntimeEnv(env);
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      return withNoStore(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {
